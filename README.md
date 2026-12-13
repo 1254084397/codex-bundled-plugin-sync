@@ -61,6 +61,7 @@ This utility provides a safe, repeatable way to:
 - Verify copied files with SHA-256 hashes;
 - Update the Chrome native-messaging host path;
 - Keep a rollback snapshot with granular component tracking;
+- Sync and verify the local Codex `app-server` daemon, repair stale `node_repl` paths in `config.toml` with backup, and run `codex doctor` checks;
 - Clean stale stages and old logs safely.
 
 ### Why this exists
@@ -178,6 +179,7 @@ Codex Desktop 的内置插件（浏览器控制、Chrome 原生消息宿主、�
 - 🌐 **Chrome Native Host 自动修补**：自动检测注册表原生消息宿主路径漂移并修复，确保浏览器扩展顺利重连。
 - ↩️ **细粒度组件快照回滚**：只备份更新的项目，一键无损退回到任意历史备份。
 - 🎨 **原生图标与托盘驻留**：内嵌全新设计的双色拼图 Squircle 品牌图标，支持无黑框最小化到系统托盘（NotifyIcon）、定期后台巡检与无打扰气泡提醒。
+- ⚙️ **后台守护进程同步与环境体检**：自动对齐 `app-server` 后台守护进程至 CLI 版本并拉起常驻，自动备份并修复 `config.toml` 中失效的 `node_repl` 路径，集成 `codex doctor` 终态验证，并在写入插件目录前提供安全的占用进程关闭机制（CLI 默认拦截，需显式 `--close-locking`；GUI 弹窗确认有窗口应用）。
 
 ### 快速开始
 
@@ -214,11 +216,11 @@ CodexPluginSync.Cli.exe --rollback
 | --- | --- | :---: |
 | *(无参数)* | 运行 `CodexPluginSync.exe` 打开 GUI 界面；运行 `CodexPluginSync.Cli.exe` 打印命令行帮助 | 否 |
 | `--check` | 只读检查桌面端、本地市场、缓存、磁盘与锁文件进程 | 否 |
-| `--sync` | 执行事务同步并修补 Chrome 原生消息宿主 | 是 |
+| `--sync [--close-locking]` | 执行事务同步、修补 Chrome 原生消息宿主，并同步后台守护进程与运行 `codex doctor`（加 `--close-locking` 可自动关闭锁定进程） | 是 |
 | `--rollback [--backup <id>]` | 回滚到指定或最新的完整同步快照 | 是 |
 | `--cleanup-only [--dry-run]` | 清理过期暂存、废弃备份与历史日志 | 否（仅清理运维文件） |
 | `--export-diag [--out <路径>]` | 导出脱敏的诊断压缩包（用于反馈问题） | 否 |
-| `--selftest` | 运行内置 28 项自测试用例（仅使用临时目录） | 否 |
+| `--selftest` | 运行内置 29 项自测试用例（仅使用临时目录） | 否 |
 | `--help` | 显示完整命令行帮助 | 否 |
 
 ### 仓库结构
@@ -233,7 +235,7 @@ CodexPluginSync.Cli.exe --rollback
 ├── build/
 │   ├── CodexPluginSync.csproj    # WinExe 项目文件（GUI 入口，零控制台黑框）
 │   ├── CodexPluginSync.Cli.csproj# Exe 项目文件（标准 CLI 控制台程序）
-│   └── package.ps1               # 自动化构建、28 项自测与双入口发布打包脚本
+│   └── package.ps1               # 自动化构建、29 项自测与双入口发布打包脚本
 ├── scripts/                      # 早期 legacy PowerShell 参考实现
 ├── docs/                         # 设计规范 (DESIGN.md)、验收状态 (M1-STATUS.md)
 ├── sync-codex-bundled.cmd        # 兼容批处理包装器（禁用延迟展开，直接透传参数）

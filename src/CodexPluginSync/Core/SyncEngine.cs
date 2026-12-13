@@ -16,6 +16,12 @@ namespace CodexPluginSync.Core
         public bool SkipEfs;
         /// <summary>selftest 专用：跳过进程守卫（不读真实进程列表）。</summary>
         public bool SkipProcessCheck;
+        /// <summary>需要写插件目录时，是否自动关闭纯无窗口后台占用进程（如 extension-host）；CLI 默认 false，GUI 显式启用。</summary>
+        public bool AutoCloseHeadlessLocking = false;
+        /// <summary>CLI 显式参数：自动关闭包括有窗口程序在内的所有锁定进程。</summary>
+        public bool CloseLocking;
+        /// <summary>GUI 确认回调：当存在有窗口占用进程时询问用户是否关闭后继续。</summary>
+        public Func<List<LockingProcess>, bool> ConfirmCloseWindowedLocking;
         public TextWriter Out;
         public TextWriter Err;
         public volatile bool CancelRequested;
@@ -75,20 +81,6 @@ namespace CodexPluginSync.Core
                     for (int i = 0; i < recovery.Actions.Count; i++)
                     {
                         result.Lines.Add("恢复：" + recovery.Actions[i]);
-                    }
-                }
-
-                // §10.1：写入前先看进程守卫。检测到锁定进程就拒绝，而不是写到一半再失败。
-                if (!options.SkipProcessCheck)
-                {
-                    List<LockingProcess> locking = ProcessGuard.Detect(settings.ExtraLockingProcesses);
-                    if (locking.Count > 0)
-                    {
-                        result.Status = SyncTransaction.StatusAborted;
-                        result.ExitCode = ExitCodesLocator.Error;
-                        result.Message = "检测到会锁住插件目录的进程，未写入任何内容（请先完全退出）：" + DescribeLocking(locking);
-                        error.WriteLine(result.Message);
-                        return result;
                     }
                 }
 
@@ -207,11 +199,86 @@ namespace CodexPluginSync.Core
 
                 if (targets.Count == 0)
                 {
-                    result.Status = "no-op";
-                    result.Message = "全部组件已是最新，无需写入。";
-                    result.ExitCode = ExitCodesLocator.Ok;
+                    if (!string.IsNullOrEmpty(options.SourceBundleOverride))
+                    {
+                        result.Status = "no-op";
+                        result.Message = "全部组件已是最新，无需写入。";
+                        result.ExitCode = ExitCodesLocator.Ok;
+                        output.WriteLine(result.Message);
+                        return result;
+                    }
+
+                    output.WriteLine("插件与缓存已是最新，继续检查后台守护进程、config.toml 与 codex doctor…");
+                    DaemonSyncOutcome daemonOnly = CodexDaemonService.SyncAndVerify(codexHome, backupDirectory, output);
+                    if (!daemonOnly.Success)
+                    {
+                        result.Status = "error";
+                        result.Message = daemonOnly.Message ?? "后台守护进程同步或体检未通过。";
+                        result.ExitCode = ExitCodesLocator.Error;
+                    }
+                    else if (daemonOnly.Changed)
+                    {
+                        result.Status = SyncTransaction.StatusCommitted;
+                        result.Message = "内置插件已是最新，已完成后台守护进程/配置同步与体检。";
+                        result.ExitCode = ExitCodesLocator.Ok;
+                    }
+                    else
+                    {
+                        result.Status = "no-op";
+                        result.Message = "全部组件与后台守护进程均已是最新，无需写入。";
+                        result.ExitCode = ExitCodesLocator.Ok;
+                    }
                     output.WriteLine(result.Message);
                     return result;
+                }
+
+                // §10.1：仅当确实需要写入插件/市场目录（targets.Count > 0）时检查进程守卫；
+                // 若仅需更新/启动后台守护进程或修复 config.toml，忽略 extension-host 等插件锁进程直接放行。
+                if (!options.SkipProcessCheck)
+                {
+                    List<LockingProcess> locking = ProcessGuard.Detect(settings.ExtraLockingProcesses);
+                    if (locking.Count > 0)
+                    {
+                        List<LockingProcess> headlessOnly;
+                        List<LockingProcess> windowedGroups;
+                        ProcessGuard.PartitionByWindowPresence(locking, out headlessOnly, out windowedGroups);
+
+                        if (windowedGroups.Count == 0)
+                        {
+                            // 仅存在纯无窗口后台占用进程（如 extension-host）
+                            if (options.AutoCloseHeadlessLocking || options.CloseLocking)
+                            {
+                                output.WriteLine("检测到纯后台占用进程，正在自动关闭：" + DescribeLocking(headlessOnly));
+                                ProcessGuard.CloseProcesses(headlessOnly);
+                                locking = ProcessGuard.Detect(settings.ExtraLockingProcesses);
+                            }
+                        }
+                        else
+                        {
+                            // 存在有窗口程序时，必须先取得确认再关闭任何进程，避免用户拒绝后后台进程已被终止
+                            bool shouldClose = options.CloseLocking ||
+                                (options.ConfirmCloseWindowedLocking != null && options.ConfirmCloseWindowedLocking(locking));
+                            if (shouldClose)
+                            {
+                                output.WriteLine("正在关闭占用进程以继续同步：" + DescribeLocking(locking));
+                                ProcessGuard.CloseProcesses(locking);
+                                locking = ProcessGuard.Detect(settings.ExtraLockingProcesses);
+                            }
+                        }
+                    }
+
+                    if (locking.Count > 0)
+                    {
+                        for (int j = 0; j < targets.Count; j++)
+                        {
+                            try { if (Directory.Exists(targets[j].StagePath)) Directory.Delete(targets[j].StagePath, true); } catch (Exception) { }
+                        }
+                        result.Status = SyncTransaction.StatusAborted;
+                        result.ExitCode = ExitCodesLocator.Error;
+                        result.Message = "检测到会锁住插件目录的进程，未写入任何内容（请先完全退出）：" + DescribeLocking(locking);
+                        error.WriteLine(result.Message);
+                        return result;
+                    }
                 }
 
                 Directory.CreateDirectory(paths.BackupsRoot);
@@ -335,6 +402,17 @@ namespace CodexPluginSync.Core
                 }
                 output.WriteLine("注意：本次未改动备份目录（备份位置见上方）。");
                 output.WriteLine("Desktop 包版本：" + appxVersion);
+
+                if (string.IsNullOrEmpty(options.SourceBundleOverride) &&
+                    transaction.Status == SyncTransaction.StatusCommitted)
+                {
+                    DaemonSyncOutcome daemonAfter = CodexDaemonService.SyncAndVerify(codexHome, backupDirectory, output);
+                    if (!daemonAfter.Success)
+                    {
+                        result.ExitCode = ExitCodesLocator.Error;
+                        result.Message = (result.Message ?? string.Empty) + "（后台守护进程或体检异常：" + (daemonAfter.Message ?? "请查看输出") + "）";
+                    }
+                }
                 return result;
             }
             catch (Exception ex)
@@ -363,7 +441,8 @@ namespace CodexPluginSync.Core
             string diagnostics;
             List<PluginRef> expected = PluginInventory.ReadExpectedPlugins(sourceBundle, marketBundle,
                 PluginInventory.ReadBundle(sourceBundle), out diagnostics);
-            if (diagnostics != null && diagnostics.Length > 0)
+            if (!string.IsNullOrEmpty(diagnostics) &&
+                !diagnostics.StartsWith("expected-source=", StringComparison.Ordinal))
             {
                 // 期望集合无法确定时按"需要同步"处理，交给事务做完整校验
                 return false;
@@ -372,7 +451,6 @@ namespace CodexPluginSync.Core
             if (expected.Count != local.Count) { return false; }
             for (int i = 0; i < expected.Count; i++)
             {
-                if (i >= local.Count) { return false; }
                 if (expected[i].Name != local[i].Name || expected[i].Version != local[i].Version)
                 {
                     return false;

@@ -132,6 +132,7 @@ namespace CodexPluginSync.Core
 
         public JsonWriter Value(string value)
         {
+            Separate();
             if (value == null)
             {
                 _sb.Append("null");
@@ -146,6 +147,7 @@ namespace CodexPluginSync.Core
 
         public JsonWriter Value(long? value)
         {
+            Separate();
             if (!value.HasValue)
             {
                 _sb.Append("null");

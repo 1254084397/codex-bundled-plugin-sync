@@ -74,6 +74,95 @@ namespace CodexPluginSync.Core
             return result;
         }
 
+        public static void PartitionByWindowPresence(
+            List<LockingProcess> locking,
+            out List<LockingProcess> headlessOnly,
+            out List<LockingProcess> windowedGroups)
+        {
+            headlessOnly = new List<LockingProcess>();
+            windowedGroups = new List<LockingProcess>();
+            if (locking == null || locking.Count == 0)
+            {
+                return;
+            }
+
+            HashSet<string> namesWithWindow = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < locking.Count; i++)
+            {
+                if (locking[i] != null && locking[i].HasWindow && !string.IsNullOrEmpty(locking[i].Name))
+                {
+                    namesWithWindow.Add(locking[i].Name);
+                }
+            }
+
+            for (int i = 0; i < locking.Count; i++)
+            {
+                LockingProcess item = locking[i];
+                if (item == null) { continue; }
+                if (!string.IsNullOrEmpty(item.Name) && namesWithWindow.Contains(item.Name))
+                {
+                    windowedGroups.Add(item);
+                }
+                else
+                {
+                    headlessOnly.Add(item);
+                }
+            }
+        }
+
+        public static List<string> CloseProcesses(List<LockingProcess> targets, int waitMilliseconds = 3000)
+        {
+            List<string> failures = new List<string>();
+            if (targets == null || targets.Count == 0)
+            {
+                return failures;
+            }
+
+            // 先尝试优雅关闭有窗口的主进程，再清理无窗口子进程/后台宿主
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool wantWindowed = (pass == 0);
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    LockingProcess target = targets[i];
+                    if (target == null || target.HasWindow != wantWindowed) { continue; }
+                    try
+                    {
+                        using (Process p = Process.GetProcessById(target.Pid))
+                        {
+                            if (p.HasExited) { continue; }
+                            if (target.HasWindow)
+                            {
+                                p.CloseMainWindow();
+                                if (!p.WaitForExit(waitMilliseconds))
+                                {
+                                    if (!p.HasExited)
+                                    {
+                                        p.Kill();
+                                        p.WaitForExit(waitMilliseconds);
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                p.Kill();
+                                p.WaitForExit(waitMilliseconds);
+                            }
+                        }
+                    }
+                    catch (ArgumentException)
+                    {
+                        // 进程已退出
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Add(target.Name + "(" + target.Pid + "): " + ex.Message);
+                    }
+                }
+            }
+            return failures;
+        }
+
         private static string SafeName(Process process)
         {
             try

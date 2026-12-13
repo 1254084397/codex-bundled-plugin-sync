@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -29,7 +30,9 @@ namespace CodexPluginSync.Core
             string arguments,
             int timeoutMilliseconds = 30000,
             string workingDirectory = null,
-            Action<string> onOutputLine = null)
+            Action<string> onOutputLine = null,
+            IDictionary<string, string> environmentOverrides = null,
+            Encoding outputEncoding = null)
         {
             RunResult result = new RunResult();
             string commandType = "unknown";
@@ -51,6 +54,21 @@ namespace CodexPluginSync.Core
             startInfo.WindowStyle = ProcessWindowStyle.Hidden;
             startInfo.RedirectStandardOutput = true;
             startInfo.RedirectStandardError = true;
+            if (outputEncoding != null)
+            {
+                startInfo.StandardOutputEncoding = outputEncoding;
+                startInfo.StandardErrorEncoding = outputEncoding;
+            }
+            if (environmentOverrides != null)
+            {
+                foreach (KeyValuePair<string, string> kv in environmentOverrides)
+                {
+                    if (!string.IsNullOrEmpty(kv.Key))
+                    {
+                        startInfo.EnvironmentVariables[kv.Key] = kv.Value ?? string.Empty;
+                    }
+                }
+            }
             if (!string.IsNullOrEmpty(workingDirectory) && Directory.Exists(workingDirectory))
             {
                 startInfo.WorkingDirectory = workingDirectory;

@@ -21,6 +21,7 @@ namespace CodexPluginSync.Cli
         public bool Force;
         public bool DryRun;
         public bool NoRedact;
+        public bool CloseLocking;
         public string BackupId;
         public string OutPath;
         public string FixtureDirectory;
@@ -84,6 +85,9 @@ namespace CodexPluginSync.Cli
                         break;
                     case "--no-redact":
                         options.NoRedact = true;
+                        break;
+                    case "--close-locking":
+                        options.CloseLocking = true;
                         break;
                     case "--no-pause":
                     case "-no-pause":

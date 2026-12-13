@@ -29,9 +29,9 @@ try {
     if (-not (Test-Path -LiteralPath $cliExe)) { throw "找不到产物：$cliExe" }
 
     $version = (Get-Item -LiteralPath $exe).VersionInfo.FileVersion
-    if ([string]::IsNullOrWhiteSpace($version)) { $version = '1.0.2.0' }
+    if ([string]::IsNullOrWhiteSpace($version)) { $version = '1.0.3.0' }
 
-    Write-Host '== 自检（必须 28 项全绿，否则不打包）=='
+    Write-Host '== 自检（必须 29 项全绿，否则不打包）=='
     & $cliExe --selftest | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "自检未通过（exit $LASTEXITCODE），拒绝打包" }
 
@@ -46,6 +46,10 @@ try {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'CHANGELOG.md') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $repoRoot 'sync-codex-bundled.cmd') -Destination $stage -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path (Join-Path $stage 'assets') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'assets\icon_512.png') -Destination (Join-Path $stage 'assets')
+    New-Item -ItemType Directory -Path (Join-Path $stage 'docs') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\DESIGN.md') -Destination (Join-Path $stage 'docs')
 
     $zip = Join-Path $dist ("CodexPluginSync-$version.zip")
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }

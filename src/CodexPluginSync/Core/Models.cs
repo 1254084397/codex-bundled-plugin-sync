@@ -105,6 +105,33 @@ namespace CodexPluginSync.Core
         public bool IsAdmin;
     }
 
+    public sealed class DaemonInfo
+    {
+        public bool CliFound;
+        public string CliPath;
+        public string CliVersion;
+        public string Status;
+        public string ManagedCodexVersion;
+        public string AppServerVersion;
+        public string ManagedCodexPath;
+        public bool NeedsUpdate;
+        public bool NeedsStart;
+
+        public string NodeReplState; // "ok", "broken", "not-configured"
+        public string NodeReplCurrentPath;
+        public string NodeReplExpectedPath;
+        public bool NeedsConfigRepair;
+
+        public bool DoctorRan;
+        public string DoctorOverallStatus;
+        public int DoctorOk;
+        public int DoctorNotes;
+        public int DoctorWarn;
+        public int DoctorFail;
+        public List<string> DoctorWarnings = new List<string>();
+        public List<string> DoctorFailures = new List<string>();
+    }
+
     public sealed class Snapshot
     {
         public string TimestampUtc;
@@ -120,6 +147,7 @@ namespace CodexPluginSync.Core
         public BackupsInfo Backups = new BackupsInfo();
         public JournalInfo Journal;
         public EnvironmentInfo Environment = new EnvironmentInfo();
+        public DaemonInfo Daemon;
         public string Verdict = Verdicts.Error;
     }
 

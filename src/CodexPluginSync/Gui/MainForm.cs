@@ -637,6 +637,88 @@ namespace CodexPluginSync.Gui
                 _listComponents.Items.Add(item);
             }
 
+            // App-Server 守护进程 / config.toml / Codex Doctor
+            if (snapshot.Daemon != null)
+            {
+                DaemonInfo d = snapshot.Daemon;
+                ListViewItem daemonItem = new ListViewItem("App-Server 守护进程");
+                if (!d.CliFound)
+                {
+                    daemonItem.SubItems.Add("-");
+                    daemonItem.SubItems.Add("未安装 CLI");
+                    daemonItem.SubItems.Add("已跳过");
+                    daemonItem.SubItems.Add("未在 PATH 中检测到 codex CLI");
+                    daemonItem.ForeColor = Color.DimGray;
+                }
+                else
+                {
+                    string targetVer = !string.IsNullOrEmpty(d.CliVersion) ? d.CliVersion : "-";
+                    string currentVer = !string.IsNullOrEmpty(d.AppServerVersion) ? d.AppServerVersion : (d.ManagedCodexVersion ?? "未安装");
+                    string stateLabel = d.NeedsUpdate ? "版本落后" : (d.NeedsStart ? "未运行" : "运行中");
+                    daemonItem.SubItems.Add(targetVer);
+                    daemonItem.SubItems.Add(currentVer + " (" + (d.Status ?? "?") + ")");
+                    daemonItem.SubItems.Add((d.NeedsUpdate || d.NeedsStart) ? "需要同步" : "最新");
+                    daemonItem.SubItems.Add(d.NeedsUpdate
+                        ? "点击「立即同步」将对齐至 CLI " + targetVer + " 并启动"
+                        : (d.NeedsStart ? "后台守护进程未启动，点击「立即同步」可自动拉起" : "后台常驻进程与 CLI 版本一致"));
+                    daemonItem.ForeColor = (d.NeedsUpdate || d.NeedsStart) ? Color.DarkOrange : Color.DarkGreen;
+                }
+                _listComponents.Items.Add(daemonItem);
+
+                ListViewItem cfgItem = new ListViewItem("config.toml (node_repl)");
+                cfgItem.SubItems.Add("有效可执行路径");
+                if (d.NodeReplState == "ok")
+                {
+                    cfgItem.SubItems.Add("路径有效");
+                    cfgItem.SubItems.Add("正常");
+                    cfgItem.SubItems.Add(d.NodeReplCurrentPath ?? "node_repl.exe 存在");
+                    cfgItem.ForeColor = Color.DarkGreen;
+                }
+                else if (d.NodeReplState == "broken")
+                {
+                    cfgItem.SubItems.Add("路径失效");
+                    cfgItem.SubItems.Add(d.NeedsConfigRepair ? "可自动修复" : "异常");
+                    cfgItem.SubItems.Add(d.NeedsConfigRepair
+                        ? "旧路径不存在，点击「立即同步」将更新为 " + d.NodeReplExpectedPath
+                        : "config.toml 中的 node_repl.exe 不存在");
+                    cfgItem.ForeColor = d.NeedsConfigRepair ? Color.DarkOrange : Color.Crimson;
+                }
+                else
+                {
+                    cfgItem.SubItems.Add("未配置");
+                    cfgItem.SubItems.Add("跳过");
+                    cfgItem.SubItems.Add("config.toml 中未启用 node_repl");
+                    cfgItem.ForeColor = Color.DimGray;
+                }
+                _listComponents.Items.Add(cfgItem);
+
+                if (d.DoctorRan)
+                {
+                    ListViewItem docItem = new ListViewItem("Codex Doctor 体检");
+                    docItem.SubItems.Add("0 fail");
+                    docItem.SubItems.Add(d.DoctorOk + " ok · " + d.DoctorWarn + " warn · " + d.DoctorFail + " fail");
+                    if (d.DoctorFail > 0)
+                    {
+                        docItem.SubItems.Add("失败");
+                        docItem.SubItems.Add("存在 " + d.DoctorFail + " 项失败，请查看下方日志明细");
+                        docItem.ForeColor = Color.Crimson;
+                    }
+                    else if (d.DoctorWarn > 0)
+                    {
+                        docItem.SubItems.Add("有提示");
+                        docItem.SubItems.Add("0 fail；" + d.DoctorNotes + " notes，" + d.DoctorWarn + " warn（详见日志）");
+                        docItem.ForeColor = Color.DarkOrange;
+                    }
+                    else
+                    {
+                        docItem.SubItems.Add("全部通过");
+                        docItem.SubItems.Add("所有检查项正常");
+                        docItem.ForeColor = Color.DarkGreen;
+                    }
+                    _listComponents.Items.Add(docItem);
+                }
+            }
+
             _listComponents.EndUpdate();
 
             // 4. 底部状态
@@ -665,8 +747,8 @@ namespace CodexPluginSync.Gui
 
         private static string HeadlineText(string verdict)
         {
-            if (verdict == Verdicts.Ok) { return "正常（所有组件已是最新）"; }
-            if (verdict == Verdicts.UpdateNeeded) { return "需要同步（发现内置组件更新）"; }
+            if (verdict == Verdicts.Ok) { return "正常（所有组件与后台均已是最新）"; }
+            if (verdict == Verdicts.UpdateNeeded) { return "需要同步（发现内置组件或后台更新）"; }
             if (verdict == Verdicts.Blocked) { return "被阻塞（检测到进程占用或未完成的事务）"; }
             return "检查失败（无法获取完整状态）";
         }
@@ -693,6 +775,14 @@ namespace CodexPluginSync.Gui
                 writer.WriteLine("检查结果判定：" + VerdictText(outcome.Snapshot.Verdict) + "（退出码 " + outcome.ExitCode + "）");
                 if (outcome.ErrorMessage != null) { writer.WriteLine("错误说明：" + outcome.ErrorMessage); }
                 for (int i = 0; i < outcome.Warnings.Count; i++) { writer.WriteLine("警告项：" + outcome.Warnings[i]); }
+                if (outcome.Snapshot.Daemon != null && outcome.Snapshot.Daemon.DoctorRan)
+                {
+                    DaemonInfo d = outcome.Snapshot.Daemon;
+                    writer.WriteLine(string.Format("codex doctor 体检：{0} ok · {1} notes · {2} warn · {3} fail",
+                        d.DoctorOk, d.DoctorNotes, d.DoctorWarn, d.DoctorFail));
+                    for (int i = 0; i < d.DoctorFailures.Count; i++) { writer.WriteLine("  [FAIL] " + d.DoctorFailures[i]); }
+                    for (int i = 0; i < d.DoctorWarnings.Count; i++) { writer.WriteLine("  [WARN] " + d.DoctorWarnings[i]); }
+                }
             });
         }
 
@@ -700,6 +790,44 @@ namespace CodexPluginSync.Gui
         {
             _activeSyncOptions = new SyncOptions();
             _activeSyncOptions.CodexHome = _codexHome;
+            _activeSyncOptions.AutoCloseHeadlessLocking = true;
+            _activeSyncOptions.ConfirmCloseWindowedLocking = delegate(List<LockingProcess> remaining)
+            {
+                if (!IsHandleCreated || IsDisposed) { return false; }
+                HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < remaining.Count; i++)
+                {
+                    if (remaining[i] != null && !string.IsNullOrEmpty(remaining[i].Name))
+                    {
+                        names.Add(remaining[i].Name);
+                    }
+                }
+                List<string> sorted = new List<string>(names);
+                sorted.Sort(StringComparer.OrdinalIgnoreCase);
+                string listText = string.Join("、", sorted.ToArray());
+
+                bool confirmed = false;
+                try
+                {
+                    Invoke((MethodInvoker)delegate
+                    {
+                        DialogResult dr = MessageBox.Show(
+                            this,
+                            "检测到以下程序正在运行并占用插件目录：\n\n" + listText +
+                            "\n\n是否自动关闭这些程序并继续同步？\n（注意：关闭浏览器将关闭其所有窗口，请先保存重要页面）",
+                            "关闭占用进程确认",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Warning,
+                            MessageBoxDefaultButton.Button2);
+                        confirmed = (dr == DialogResult.Yes);
+                    });
+                }
+                catch (Exception)
+                {
+                    confirmed = false;
+                }
+                return confirmed;
+            };
 
             _btnCancel.Text = "取消同步";
             _btnCancel.Visible = true;

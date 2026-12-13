@@ -13,6 +13,7 @@ namespace CodexPluginSync.Core
         public string SourceBundleOverride;
         public int MinimumFreeGB = 1;
         public List<string> ExtraLockingProcesses;
+        public bool SkipDaemonCheck;
     }
 
     public sealed class CheckOutcome
@@ -91,6 +92,10 @@ namespace CodexPluginSync.Core
             CollectComponents(snapshot, paths);
             CollectNativeHost(snapshot, paths);
             FillEnvironmentContext(snapshot, paths);
+            if (!_options.SkipDaemonCheck && string.IsNullOrEmpty(_options.SourceBundleOverride))
+            {
+                snapshot.Daemon = CodexDaemonService.Probe(paths.CodexHome, true);
+            }
             ClassifyVerdict(outcome, paths);
 
             if (_log != null)
@@ -257,6 +262,18 @@ namespace CodexPluginSync.Core
                 string.Equals(chromeState, "stale", StringComparison.Ordinal))
             {
                 updateNeeded = true;
+            }
+
+            if (snapshot.Daemon != null)
+            {
+                if (snapshot.Daemon.NeedsUpdate || snapshot.Daemon.NeedsStart || snapshot.Daemon.NeedsConfigRepair)
+                {
+                    updateNeeded = true;
+                }
+                if (snapshot.Daemon.DoctorRan && snapshot.Daemon.DoctorFail > 0)
+                {
+                    outcome.Warnings.Add("codex-doctor-fail:" + snapshot.Daemon.DoctorFail.ToString(CultureInfo.InvariantCulture));
+                }
             }
 
             bool blocked = false;

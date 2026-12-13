@@ -201,6 +201,7 @@ namespace CodexPluginSync.Tests
                 DiagRedactionCase(context, baseDirectory);
                 ArgumentParsingCase(context);
                 TrayAndVersionContractCase(context);
+                DaemonAndDoctorContractCase(context, baseDirectory);
             }
             finally
             {
@@ -834,6 +835,29 @@ namespace CodexPluginSync.Tests
                 if (ProcessGuard.DefaultLockingProcessNames[i] == "extension-host") { hasExtensionHost = true; }
             }
             context.Expect(hasExtensionHost, "默认锁定进程包含 extension-host（真机结论）", "missing");
+
+            // 分组判定：同名进程只要有任一主窗口，整组归为有窗口组；仅全部无窗口的后台宿主归入 headlessOnly
+            List<LockingProcess> mixed = new List<LockingProcess>();
+            mixed.Add(new LockingProcess { Name = "extension-host", Pid = 1001, HasWindow = false });
+            mixed.Add(new LockingProcess { Name = "ChatGPT", Pid = 2001, HasWindow = true });
+            mixed.Add(new LockingProcess { Name = "ChatGPT", Pid = 2002, HasWindow = false });
+            List<LockingProcess> headlessOnly;
+            List<LockingProcess> windowedGroups;
+            ProcessGuard.PartitionByWindowPresence(mixed, out headlessOnly, out windowedGroups);
+            context.ExpectEqual(1, headlessOnly.Count, "headlessOnly contains only extension-host");
+            context.ExpectEqual("extension-host", headlessOnly[0].Name, "headlessOnly item is extension-host");
+            context.ExpectEqual(2, windowedGroups.Count, "windowedGroups keeps whole ChatGPT process group");
+
+            CliOptions closeOpt;
+            string closeErr;
+            bool parsedClose = CliOptions.TryParse(new string[] { "--sync", "--close-locking" }, out closeOpt, out closeErr);
+            context.Expect(parsedClose && closeOpt.Command == CliOptions.CommandSync && closeOpt.CloseLocking,
+                "--sync --close-locking parses", closeErr ?? "false");
+
+            SyncOptions defaultSyncOpt = new SyncOptions();
+            context.Expect(!defaultSyncOpt.AutoCloseHeadlessLocking && !defaultSyncOpt.CloseLocking,
+                "SyncOptions defaults to never closing processes automatically",
+                defaultSyncOpt.AutoCloseHeadlessLocking + "/" + defaultSyncOpt.CloseLocking);
         }
 
         /// <summary>§9.4 路径边界：只接受用户目录内、文件名恰为 com.openai.codexextension.json 的清单。不读注册表。</summary>
@@ -2112,6 +2136,209 @@ namespace CodexPluginSync.Tests
                 }
             }
             return null;
+        }
+
+        private static void DaemonAndDoctorContractCase(TestContext context, string baseDirectory)
+        {
+            context.Begin("daemon-and-doctor/contract");
+
+            DaemonInfo d = new DaemonInfo();
+            string daemonJson = "{\"status\":\"running\",\"managedCodexVersion\":\"0.177.3\",\"cliVersion\":\"0.177.4\",\"appServerVersion\":\"0.177.3\"}";
+            context.Expect(CodexDaemonService.TryApplyDaemonVersionJson(daemonJson, d), "daemon version JSON parses", "false");
+            context.ExpectEqual("running", d.Status, "daemon status");
+            context.ExpectEqual("0.177.4", d.CliVersion, "daemon cliVersion");
+            context.ExpectEqual("0.177.3", d.ManagedCodexVersion, "daemon managedCodexVersion");
+
+            string doctorJson = "{\"overallStatus\":\"warning\",\"codexVersion\":\"0.177.4\",\"checks\":{" +
+                "\"app_server.status\":{\"id\":\"app_server.status\",\"status\":\"ok\",\"summary\":\"running\"}," +
+                "\"terminal\":{\"id\":\"terminal\",\"status\":\"warning\",\"summary\":\"TERM=dumb\"}," +
+                "\"mcp\":{\"id\":\"mcp\",\"status\":\"warning\",\"summary\":\"missing env\",\"details\":{\"node_repl\":\"env var BROWSER_USE_ACCESS_EXECUTOR_ID is not set\"}}," +
+                "\"notes_item\":{\"id\":\"updates\",\"status\":\"note\",\"summary\":\"consistent\"}}}";
+            context.Expect(CodexDaemonService.TryApplyDoctorJson(doctorJson, d), "doctor JSON parses", "false");
+            context.Expect(d.DoctorRan, "doctor ran flag set", "false");
+            context.ExpectEqual(1, d.DoctorOk, "doctor ok count");
+            context.ExpectEqual(2, d.DoctorWarn, "doctor warn count");
+            context.ExpectEqual(1, d.DoctorNotes, "doctor notes count");
+            context.ExpectEqual(0, d.DoctorFail, "doctor fail count");
+            context.Expect(d.DoctorWarnings.Count == 2 && d.DoctorWarnings[0].IndexOf("正常提示", StringComparison.Ordinal) >= 0,
+                "expected headless warning is annotated", d.DoctorWarnings.Count.ToString());
+
+            string caseDir = Path.Combine(baseDirectory, "daemon-config");
+            string cuaRoot = Path.Combine(caseDir, "cua_node");
+
+            // 构造两个版本：olderHash (24.10.0, mtime 较新) vs newerHash (24.22.3, 应按语义版本胜出)
+            string oldVerBin = Path.Combine(cuaRoot, @"1111111111111111\bin");
+            Directory.CreateDirectory(Path.Combine(oldVerBin, "node_modules"));
+            string oldVerExe = Path.Combine(oldVerBin, "node_repl.exe");
+            File.WriteAllText(oldVerExe, "old");
+            File.WriteAllText(Path.Combine(cuaRoot, @"1111111111111111\manifest.json"),
+                "{\"platform\":\"windows\",\"arch\":\"x64\",\"node_binary_version\":\"24.10.0\",\"node_repl_path\":\"bin/node_repl.exe\",\"node_modules\":\"bin/node_modules\"}");
+
+            string newBin = Path.Combine(cuaRoot, @"0ee090206302a6d4\bin");
+            string newModules = Path.Combine(newBin, "node_modules");
+            Directory.CreateDirectory(newModules);
+            string newExe = Path.Combine(newBin, "node_repl.exe");
+            File.WriteAllText(newExe, "new");
+            string newManifest = Path.Combine(cuaRoot, @"0ee090206302a6d4\manifest.json");
+            File.WriteAllText(newManifest,
+                "{\"platform\":\"windows\",\"arch\":\"x64\",\"node_binary_version\":\"24.22.3\",\"node_repl_path\":\"bin/node_repl.exe\",\"node_modules\":\"bin/node_modules\"}");
+            File.SetLastWriteTimeUtc(newManifest, DateTime.UtcNow.AddDays(-2));
+
+            string configPath = Path.Combine(caseDir, "config.toml");
+            string oldToml =
+                "[mcp_servers.node_repl]\r\n" +
+                "args = []\r\n" +
+                "command = 'C:\\missing\\f527b45389c800e8\\bin\\node_repl.exe'\r\n" +
+                "env_vars = [\"BROWSER_USE_ACCESS_EXECUTOR_ID\", \"BROWSER_USE_ACCESS_PIPE_PATH\"]\r\n" +
+                "\r\n" +
+                "[mcp_servers.node_repl.env]\r\n" +
+                "NODE_REPL_NODE_MODULE_DIRS = 'C:\\missing\\f527b45389c800e8\\bin\\node_modules'\r\n";
+            File.WriteAllText(configPath, oldToml, new UTF8Encoding(false));
+
+            DaemonInfo cfgInfo = new DaemonInfo();
+            CodexDaemonService.InspectNodeReplConfig(configPath, cuaRoot, cfgInfo);
+            context.ExpectEqual("broken", cfgInfo.NodeReplState, "broken node_repl path detected");
+            context.Expect(cfgInfo.NeedsConfigRepair, "config repair marked needed", "false");
+            context.Expect(string.Equals(cfgInfo.NodeReplExpectedPath, newExe, StringComparison.OrdinalIgnoreCase),
+                "higher semantic node_binary_version wins over newer mtime", cfgInfo.NodeReplExpectedPath ?? "(null)");
+
+            string backupDir = Path.Combine(caseDir, "backup");
+            string firstBak;
+            string repairedPath = CodexDaemonService.RepairNodeReplConfig(configPath, newExe, backupDir, out firstBak);
+            context.Expect(repairedPath != null, "config.toml repaired", "null");
+            context.Expect(!string.IsNullOrEmpty(firstBak) && File.Exists(firstBak), "first config.toml backup created", "missing");
+
+            // 二次修复到另一个路径并传入同一 backupDir：必须生成第二份独立备份而不覆盖第一份
+            string secondBak;
+            CodexDaemonService.RepairNodeReplConfig(configPath, oldVerExe, backupDir, out secondBak);
+            context.Expect(!string.IsNullOrEmpty(secondBak) && File.Exists(secondBak) && !string.Equals(firstBak, secondBak, StringComparison.OrdinalIgnoreCase),
+                "second repair creates distinct backup file", secondBak ?? "(null)");
+
+            // 恢复回 newExe 验证最终内容
+            string thirdBak;
+            CodexDaemonService.RepairNodeReplConfig(configPath, newExe, backupDir, out thirdBak);
+            string updatedToml = File.ReadAllText(configPath, Encoding.UTF8);
+            context.Expect(updatedToml.IndexOf(newExe, StringComparison.OrdinalIgnoreCase) >= 0, "new node_repl.exe written", updatedToml);
+            context.Expect(updatedToml.IndexOf(newModules, StringComparison.OrdinalIgnoreCase) >= 0, "new node_modules written", updatedToml);
+            context.Expect(updatedToml.IndexOf("BROWSER_USE_ACCESS_EXECUTOR_ID", StringComparison.Ordinal) >= 0,
+                "BROWSER_USE_ACCESS_* env vars preserved", updatedToml);
+
+            // 验证 SnapshotWriter 序列化 DaemonInfo 契约
+            Snapshot snap = new Snapshot();
+            snap.TimestampUtc = "2026-12-13T00:00:00Z";
+            snap.CodexHome = caseDir;
+            snap.Verdict = Verdicts.UpdateNeeded;
+            d.CliFound = true;
+            d.NeedsUpdate = true;
+            d.NodeReplState = "broken";
+            snap.Daemon = d;
+            string snapJson = SnapshotWriter.Write(snap);
+            context.Expect(snapJson.IndexOf("\"daemon\":{", StringComparison.Ordinal) >= 0, "SnapshotWriter emits daemon object", snapJson);
+            context.Expect(snapJson.IndexOf("\"cliFound\":true", StringComparison.Ordinal) >= 0, "SnapshotWriter emits cliFound", snapJson);
+            context.Expect(snapJson.IndexOf("\"needsUpdate\":true", StringComparison.Ordinal) >= 0, "SnapshotWriter emits needsUpdate", snapJson);
+            context.Expect(snapJson.IndexOf("\"doctor\":{\"ran\":true", StringComparison.Ordinal) >= 0, "SnapshotWriter emits doctor object", snapJson);
+            // 校验含多条 warnings 数组的 JSON 严格合法（可被反序列化）
+            string envelopeJson = SnapshotWriter.WriteEnvelope("1.0.3", "check", 2, snapJson);
+            EnvelopeDto parsedSnapEnv = JsonRead.FromText<EnvelopeDto>(envelopeJson);
+            context.Expect(parsedSnapEnv != null && parsedSnapEnv.State != null && parsedSnapEnv.State.Verdict == Verdicts.UpdateNeeded,
+                "SnapshotWriter output with daemon.doctor.warnings parses cleanly", envelopeJson);
+
+            // 分支 1: update 返回成功但重探版本仍不匹配 -> 必须判失败
+            string verMismatch = "{\"status\":\"running\",\"managedCodexVersion\":\"0.177.3\",\"cliVersion\":\"0.177.4\",\"appServerVersion\":\"0.177.3\"}";
+            string doctorOkJson = "{\"overallStatus\":\"ok\",\"codexVersion\":\"0.177.4\",\"checks\":{\"a\":{\"id\":\"a\",\"status\":\"ok\",\"summary\":\"ok\"}}}";
+            DaemonSyncOutcome mismatchOut = CodexDaemonService.SyncAndVerifyWithRunner(
+                caseDir, backupDir, TextWriter.Null,
+                delegate(string cli, string home, string args, int ms)
+                {
+                    if (args == "app-server daemon version") { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = verMismatch }; }
+                    if (args.StartsWith("app-server daemon update", StringComparison.Ordinal)) { return new ProcessRunner.RunResult { Success = true, ExitCode = 0 }; }
+                    if (args == "doctor --json") { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = doctorOkJson }; }
+                    return new ProcessRunner.RunResult { Success = true, ExitCode = 0 };
+                }, "codex.cmd", cuaRoot);
+            context.Expect(!mismatchOut.Success, "update succeeded but version still mismatched fails", "Success=true");
+
+            // 分支 2: start 返回成功但重探仍未运行 -> 必须判失败
+            string verStopped = "{\"status\":\"stopped\",\"managedCodexVersion\":\"0.177.4\",\"cliVersion\":\"0.177.4\",\"appServerVersion\":\"0.177.4\"}";
+            DaemonSyncOutcome stoppedOut = CodexDaemonService.SyncAndVerifyWithRunner(
+                caseDir, backupDir, TextWriter.Null,
+                delegate(string cli, string home, string args, int ms)
+                {
+                    if (args == "app-server daemon version") { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = verStopped }; }
+                    if (args == "app-server daemon start") { return new ProcessRunner.RunResult { Success = true, ExitCode = 0 }; }
+                    if (args == "doctor --json") { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = doctorOkJson }; }
+                    return new ProcessRunner.RunResult { Success = true, ExitCode = 0 };
+                }, "codex.cmd", cuaRoot);
+            context.Expect(!stoppedOut.Success, "start succeeded but daemon still stopped fails", "Success=true");
+
+            // 分支 3: doctor 无有效 JSON 输出 -> 必须判失败
+            string verReady = "{\"status\":\"running\",\"managedCodexVersion\":\"0.177.4\",\"cliVersion\":\"0.177.4\",\"appServerVersion\":\"0.177.4\"}";
+            DaemonSyncOutcome noDocOut = CodexDaemonService.SyncAndVerifyWithRunner(
+                caseDir, backupDir, TextWriter.Null,
+                delegate(string cli, string home, string args, int ms)
+                {
+                    if (args == "app-server daemon version") { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = verReady }; }
+                    if (args == "doctor --json") { return new ProcessRunner.RunResult { Success = false, ExitCode = 1, ErrorMessage = "boom", StandardOutput = "not json" }; }
+                    return new ProcessRunner.RunResult { Success = true, ExitCode = 0 };
+                }, "codex.cmd", cuaRoot);
+            context.Expect(!noDocOut.Success, "doctor missing/invalid JSON fails", "Success=true");
+
+            // 分支 4: doctor 报告 fail > 0 -> 必须判失败
+            string doctorFailJson = "{\"overallStatus\":\"error\",\"codexVersion\":\"0.177.4\",\"checks\":{\"bad\":{\"id\":\"bad\",\"status\":\"fail\",\"summary\":\"broken\"}}}";
+            DaemonSyncOutcome failDocOut = CodexDaemonService.SyncAndVerifyWithRunner(
+                caseDir, backupDir, TextWriter.Null,
+                delegate(string cli, string home, string args, int ms)
+                {
+                    if (args == "app-server daemon version") { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = verReady }; }
+                    if (args == "doctor --json") { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = doctorFailJson }; }
+                    return new ProcessRunner.RunResult { Success = true, ExitCode = 0 };
+                }, "codex.cmd", cuaRoot);
+            context.Expect(!failDocOut.Success && failDocOut.Info.DoctorFail == 1, "doctor fail > 0 fails", "Success=" + failDocOut.Success);
+
+            // 分支 5: 完整正常流 (stopped+outdated -> update -> start -> running+aligned -> doctor ok)
+            int probeStep = 0;
+            DaemonSyncOutcome happyOut = CodexDaemonService.SyncAndVerifyWithRunner(
+                caseDir, backupDir, TextWriter.Null,
+                delegate(string cli, string home, string args, int ms)
+                {
+                    if (args == "app-server daemon version")
+                    {
+                        probeStep++;
+                        if (probeStep == 1) { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = verMismatch }; }
+                        if (probeStep == 2) { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = verStopped }; }
+                        return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = verReady };
+                    }
+                    if (args == "doctor --json") { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = doctorOkJson }; }
+                    return new ProcessRunner.RunResult { Success = true, ExitCode = 0 };
+                }, "codex.cmd", cuaRoot);
+            context.Expect(happyOut.Success && happyOut.Changed && happyOut.Info.DoctorOk == 1,
+                "happy daemon sync-and-verify succeeds", "Success=" + happyOut.Success);
+
+            // 分支 6: 真实 CLI 未运行时 daemon version 返回退出码 1 (os error 10061) -> 应识别为 stopped 并拉起
+            int sockProbe = 0;
+            DaemonSyncOutcome sockStoppedOut = CodexDaemonService.SyncAndVerifyWithRunner(
+                caseDir, backupDir, TextWriter.Null,
+                delegate(string cli, string home, string args, int ms)
+                {
+                    if (args == "--version") { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = "codex-cli 0.177.4" }; }
+                    if (args == "app-server daemon version")
+                    {
+                        sockProbe++;
+                        if (sockProbe <= 2)
+                        {
+                            return new ProcessRunner.RunResult
+                            {
+                                Success = false,
+                                ExitCode = 1,
+                                StandardError = "Error: failed to connect to E:\\CodexHome\\app-server-control\\app-server-control.sock (os error 10061)"
+                            };
+                        }
+                        return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = verReady };
+                    }
+                    if (args == "doctor --json") { return new ProcessRunner.RunResult { Success = true, ExitCode = 0, StandardOutput = doctorOkJson }; }
+                    return new ProcessRunner.RunResult { Success = true, ExitCode = 0 };
+                }, "codex.cmd", cuaRoot);
+            context.Expect(sockStoppedOut.Success && sockStoppedOut.Changed && sockStoppedOut.Info.Status == "running",
+                "socket 10061 stopped daemon is detected and started", "Success=" + sockStoppedOut.Success + " Status=" + sockStoppedOut.Info.Status);
         }
 
         private static string FirstLine(string text, string token)

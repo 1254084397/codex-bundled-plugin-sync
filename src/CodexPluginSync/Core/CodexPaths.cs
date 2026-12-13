@@ -63,6 +63,11 @@ namespace CodexPluginSync.Core
             get { return Path.Combine(_codexHome, "logs"); }
         }
 
+        public string ConfigTomlPath
+        {
+            get { return Path.Combine(_codexHome, "config.toml"); }
+        }
+
         public string StagePath(string componentId, string operationId)
         {
             string name = SafeName(componentId);

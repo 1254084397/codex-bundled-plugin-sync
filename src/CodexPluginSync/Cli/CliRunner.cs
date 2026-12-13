@@ -120,6 +120,8 @@ namespace CodexPluginSync.Cli
             syncOptions.CodexHome = options.CodexHomeOverride ?? settings.CodexHome;
             syncOptions.SourceBundleOverride = options.SourceBundle;
             syncOptions.Force = options.Force;
+            syncOptions.AutoCloseHeadlessLocking = options.CloseLocking;
+            syncOptions.CloseLocking = options.CloseLocking;
             syncOptions.Out = stdout;
             syncOptions.Err = stderr;
 
@@ -179,7 +181,8 @@ namespace CodexPluginSync.Cli
             writer.WriteLine("Usage:");
             writer.WriteLine("  CodexPluginSync.exe                          GUI (M3; prints this help until then)");
             writer.WriteLine("  CodexPluginSync.exe --check [--json] [--quiet]     read-only check");
-            writer.WriteLine("  CodexPluginSync.exe --sync [--force] [--source-bundle <dir>]  run the sync transaction");
+            writer.WriteLine("  CodexPluginSync.exe --sync [--force] [--close-locking] [--source-bundle <dir>]  run the sync transaction");
+            writer.WriteLine("      --close-locking: close locking processes (e.g. extension-host, ChatGPT, browsers) before writing");
             writer.WriteLine("  CodexPluginSync.exe --rollback [--backup <id>]     restore a backup (newest status=complete by default)");
             writer.WriteLine("  CodexPluginSync.exe --cleanup-only [--dry-run]     remove stale stages, old backups and old logs");
             writer.WriteLine("  CodexPluginSync.exe --export-diag [--out <path>] [--no-redact]   write a redacted diagnostic zip");

@@ -69,6 +69,35 @@ namespace CodexPluginSync.Cli
                     writer.WriteLine("Chrome native-messaging host: " + snapshot.NativeHost.Chrome.State);
                 }
 
+                if (snapshot.Daemon != null)
+                {
+                    writer.WriteLine();
+                    if (!snapshot.Daemon.CliFound)
+                    {
+                        writer.WriteLine("App-Server daemon: codex CLI not found (skipped)");
+                    }
+                    else
+                    {
+                        writer.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                            "App-Server daemon: status={0}, cli={1}, appServer={2}, needsUpdate={3}, needsStart={4}",
+                            snapshot.Daemon.Status ?? "unknown",
+                            snapshot.Daemon.CliVersion ?? "?",
+                            snapshot.Daemon.AppServerVersion ?? snapshot.Daemon.ManagedCodexVersion ?? "?",
+                            snapshot.Daemon.NeedsUpdate ? "Yes" : "No",
+                            snapshot.Daemon.NeedsStart ? "Yes" : "No"));
+                    }
+                    writer.WriteLine("config.toml (node_repl): " + (snapshot.Daemon.NodeReplState ?? "unknown") +
+                        (snapshot.Daemon.NeedsConfigRepair ? " (repair available)" : string.Empty));
+                    if (snapshot.Daemon.DoctorRan)
+                    {
+                        writer.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                            "Codex doctor: {0} ok · {1} notes · {2} warn · {3} fail ({4})",
+                            snapshot.Daemon.DoctorOk, snapshot.Daemon.DoctorNotes,
+                            snapshot.Daemon.DoctorWarn, snapshot.Daemon.DoctorFail,
+                            snapshot.Daemon.DoctorOverallStatus ?? "?"));
+                    }
+                }
+
                 if (snapshot.LockingProcesses.Count > 0)
                 {
                     writer.WriteLine();

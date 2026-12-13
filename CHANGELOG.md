@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.3 - 2026-12-13
+
+### Added
+
+- App-Server daemon status and Codex Doctor results in checks, with daemon synchronization and final-state verification during sync.
+- Automatic repair of stale `node_repl` runtime paths with timestamped configuration backups.
+- Safe process-closing behavior: CLI sync leaves locking processes running by default; `--close-locking` opts in, while the GUI asks before closing windowed applications.
+
 ## 1.0.2 - 2026-11-25
 
 ### Improved

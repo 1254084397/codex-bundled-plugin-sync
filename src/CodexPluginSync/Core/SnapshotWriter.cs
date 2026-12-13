@@ -128,6 +128,42 @@ namespace CodexPluginSync.Core
             w.Prop("isAdmin", snapshot.Environment.IsAdmin);
             w.EndObject();
 
+            if (snapshot.Daemon == null)
+            {
+                w.Null("daemon");
+            }
+            else
+            {
+                DaemonInfo d = snapshot.Daemon;
+                w.Name("daemon").BeginObject();
+                w.Prop("cliFound", d.CliFound);
+                WriteStringOrNull(w, "cliPath", d.CliPath);
+                WriteStringOrNull(w, "cliVersion", d.CliVersion);
+                WriteStringOrNull(w, "status", d.Status);
+                WriteStringOrNull(w, "managedCodexVersion", d.ManagedCodexVersion);
+                WriteStringOrNull(w, "appServerVersion", d.AppServerVersion);
+                WriteStringOrNull(w, "managedCodexPath", d.ManagedCodexPath);
+                w.Prop("needsUpdate", d.NeedsUpdate);
+                w.Prop("needsStart", d.NeedsStart);
+                WriteStringOrNull(w, "nodeReplState", d.NodeReplState);
+                WriteStringOrNull(w, "nodeReplCurrentPath", d.NodeReplCurrentPath);
+                WriteStringOrNull(w, "nodeReplExpectedPath", d.NodeReplExpectedPath);
+                w.Prop("needsConfigRepair", d.NeedsConfigRepair);
+
+                w.Name("doctor").BeginObject();
+                w.Prop("ran", d.DoctorRan);
+                WriteStringOrNull(w, "overallStatus", d.DoctorOverallStatus);
+                w.Prop("ok", d.DoctorOk);
+                w.Prop("notes", d.DoctorNotes);
+                w.Prop("warn", d.DoctorWarn);
+                w.Prop("fail", d.DoctorFail);
+                WriteStringArray(w, "warnings", d.DoctorWarnings);
+                WriteStringArray(w, "failures", d.DoctorFailures);
+                w.EndObject();
+
+                w.EndObject();
+            }
+
             w.Prop("verdict", snapshot.Verdict);
             w.EndObject();
             return w.ToString();
@@ -175,6 +211,19 @@ namespace CodexPluginSync.Core
             {
                 w.Prop(name, value);
             }
+        }
+
+        private static void WriteStringArray(JsonWriter w, string name, List<string> values)
+        {
+            w.Name(name).BeginArray();
+            if (values != null)
+            {
+                for (int i = 0; i < values.Count; i++)
+                {
+                    w.Value(values[i]);
+                }
+            }
+            w.EndArray();
         }
     }
 }
