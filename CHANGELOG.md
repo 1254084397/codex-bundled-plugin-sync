@@ -5,7 +5,7 @@
 ### Fixed
 
 - Set `TERM=xterm-256color` (keeping `NO_COLOR=1`) when invoking `codex` CLI commands so `codex doctor --json` no longer reports a false `terminal.env` failure.
-- Treat `terminal` doctor checks as expected headless warnings even when `codex` returns a non-warning failure status.
+- Treat headless terminal doctor failures (such as `TERM=dumb`, disabled colors/cursor control, or non-interactive/missing-TTY notices) as expected warnings while keeping genuine terminal configuration or permission failures as failures.
 
 ## 1.0.3 - 2026-12-13
 
