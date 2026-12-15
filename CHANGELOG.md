@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4 - 2026-12-15
+
+### Fixed
+
+- Set `TERM=xterm-256color` (keeping `NO_COLOR=1`) when invoking `codex` CLI commands so `codex doctor --json` no longer reports a false `terminal.env` failure.
+- Treat `terminal` doctor checks as expected headless warnings even when `codex` returns a non-warning failure status.
+
 ## 1.0.3 - 2026-12-13
 
 ### Added

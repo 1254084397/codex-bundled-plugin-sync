@@ -462,7 +462,7 @@ namespace CodexPluginSync.Core
                             {
                                 info.DoctorNotes++;
                             }
-                            else if (st == "warning" || st == "warn")
+                            else if (st == "warning" || st == "warn" || IsExpectedHeadlessTerminal(chk))
                             {
                                 info.DoctorWarn++;
                                 if (IsExpectedHeadlessWarning(chk, json))
@@ -490,14 +490,22 @@ namespace CodexPluginSync.Core
             }
         }
 
-        private static bool IsExpectedHeadlessWarning(DoctorCheckDto chk, string rawJson)
+        private static bool IsExpectedHeadlessTerminal(DoctorCheckDto chk)
         {
+            if (chk == null) { return false; }
             string id = (chk.Id ?? string.Empty).ToLowerInvariant();
             string category = (chk.Category ?? string.Empty).ToLowerInvariant();
-            if (id.Contains("terminal") || category == "terminal")
+            return id.Contains("terminal") || category == "terminal";
+        }
+
+        private static bool IsExpectedHeadlessWarning(DoctorCheckDto chk, string rawJson)
+        {
+            if (IsExpectedHeadlessTerminal(chk))
             {
                 return true;
             }
+            string id = (chk.Id ?? string.Empty).ToLowerInvariant();
+            string category = (chk.Category ?? string.Empty).ToLowerInvariant();
             if ((id.Contains("mcp") || category == "mcp") &&
                 rawJson != null && rawJson.IndexOf("BROWSER_USE_ACCESS_", StringComparison.Ordinal) >= 0)
             {
@@ -749,7 +757,7 @@ namespace CodexPluginSync.Core
                 env["CODEX_HOME"] = codexHome;
             }
             env["NO_COLOR"] = "1";
-            env["TERM"] = "dumb";
+            env["TERM"] = "xterm-256color";
 
             Encoding utf8NoBom = new UTF8Encoding(false);
             if (cliPath.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ||
