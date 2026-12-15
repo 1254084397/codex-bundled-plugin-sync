@@ -2172,6 +2172,13 @@ namespace CodexPluginSync.Tests
             context.Expect(dTermFail.DoctorWarnings.Count == 1 && dTermFail.DoctorWarnings[0].IndexOf("正常提示", StringComparison.Ordinal) >= 0,
                 "headless terminal fail is annotated as expected", dTermFail.DoctorWarnings.Count.ToString());
 
+            DaemonInfo dTermRealFail = new DaemonInfo();
+            string doctorTermRealFailJson = "{\"overallStatus\":\"error\",\"codexVersion\":\"0.177.4\",\"checks\":{" +
+                "\"terminal.env\":{\"id\":\"terminal.env\",\"category\":\"terminal\",\"status\":\"fail\",\"summary\":\"broken terminal configuration\"}}}";
+            context.Expect(CodexDaemonService.TryApplyDoctorJson(doctorTermRealFailJson, dTermRealFail), "doctor real terminal fail JSON parses", "false");
+            context.ExpectEqual(1, dTermRealFail.DoctorFail, "non-headless terminal fail remains a failure");
+            context.ExpectEqual(0, dTermRealFail.DoctorWarn, "non-headless terminal fail does not increment warn count");
+
             string caseDir = Path.Combine(baseDirectory, "daemon-config");
             string cuaRoot = Path.Combine(caseDir, "cua_node");
 

@@ -495,7 +495,18 @@ namespace CodexPluginSync.Core
             if (chk == null) { return false; }
             string id = (chk.Id ?? string.Empty).ToLowerInvariant();
             string category = (chk.Category ?? string.Empty).ToLowerInvariant();
-            return id.Contains("terminal") || category == "terminal";
+            if (!id.Contains("terminal") && category != "terminal")
+            {
+                return false;
+            }
+            string summary = (chk.Summary ?? string.Empty).ToLowerInvariant();
+            return summary.IndexOf("term=", StringComparison.Ordinal) >= 0 ||
+                   summary.IndexOf("non-interactive", StringComparison.Ordinal) >= 0 ||
+                   summary.IndexOf("headless", StringComparison.Ordinal) >= 0 ||
+                   summary.IndexOf("tty", StringComparison.Ordinal) >= 0 ||
+                   summary.IndexOf("not a terminal", StringComparison.Ordinal) >= 0 ||
+                   summary.IndexOf("no_color", StringComparison.Ordinal) >= 0 ||
+                   summary.IndexOf("terminal metadata", StringComparison.Ordinal) >= 0;
         }
 
         private static bool IsExpectedHeadlessWarning(DoctorCheckDto chk, string rawJson)
