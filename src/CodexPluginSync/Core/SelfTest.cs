@@ -2179,6 +2179,13 @@ namespace CodexPluginSync.Tests
             context.ExpectEqual(1, dTermRealFail.DoctorFail, "non-headless terminal fail remains a failure");
             context.ExpectEqual(0, dTermRealFail.DoctorWarn, "non-headless terminal fail does not increment warn count");
 
+            DaemonInfo dTtyPermFail = new DaemonInfo();
+            string doctorTtyPermFailJson = "{\"overallStatus\":\"error\",\"codexVersion\":\"0.177.4\",\"checks\":{" +
+                "\"terminal.env\":{\"id\":\"terminal.env\",\"category\":\"terminal\",\"status\":\"fail\",\"summary\":\"TTY permission denied\"}}}";
+            context.Expect(CodexDaemonService.TryApplyDoctorJson(doctorTtyPermFailJson, dTtyPermFail), "doctor TTY permission fail JSON parses", "false");
+            context.ExpectEqual(1, dTtyPermFail.DoctorFail, "TTY permission denied remains a failure");
+            context.ExpectEqual(0, dTtyPermFail.DoctorWarn, "TTY permission denied does not increment warn count");
+
             string caseDir = Path.Combine(baseDirectory, "daemon-config");
             string cuaRoot = Path.Combine(caseDir, "cua_node");
 

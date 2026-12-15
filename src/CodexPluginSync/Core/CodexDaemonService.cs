@@ -500,12 +500,12 @@ namespace CodexPluginSync.Core
                 return false;
             }
             string summary = (chk.Summary ?? string.Empty).ToLowerInvariant();
-            return summary.IndexOf("term=", StringComparison.Ordinal) >= 0 ||
+            return summary.IndexOf("term=dumb", StringComparison.Ordinal) >= 0 ||
+                   summary.IndexOf("colors and cursor control are disabled", StringComparison.Ordinal) >= 0 ||
                    summary.IndexOf("non-interactive", StringComparison.Ordinal) >= 0 ||
-                   summary.IndexOf("headless", StringComparison.Ordinal) >= 0 ||
-                   summary.IndexOf("tty", StringComparison.Ordinal) >= 0 ||
+                   summary.IndexOf("not a tty", StringComparison.Ordinal) >= 0 ||
+                   summary.IndexOf("no tty", StringComparison.Ordinal) >= 0 ||
                    summary.IndexOf("not a terminal", StringComparison.Ordinal) >= 0 ||
-                   summary.IndexOf("no_color", StringComparison.Ordinal) >= 0 ||
                    summary.IndexOf("terminal metadata", StringComparison.Ordinal) >= 0;
         }
 
