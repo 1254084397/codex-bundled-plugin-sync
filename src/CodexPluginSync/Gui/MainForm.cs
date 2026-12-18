@@ -734,13 +734,26 @@ namespace CodexPluginSync.Gui
             }
             if (snapshot.LockingProcesses.Count > 0)
             {
-                sb.Append(" | ⚠ 发现占用进程：");
+                List<LockingProcess> headlessOnly;
+                List<LockingProcess> windowedGroups;
+                ProcessGuard.PartitionByWindowPresence(snapshot.LockingProcesses, out headlessOnly, out windowedGroups);
+
+                HashSet<string> seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                List<string> uniqueNames = new List<string>();
                 for (int i = 0; i < snapshot.LockingProcesses.Count; i++)
                 {
-                    if (i > 0) sb.Append("、");
-                    sb.Append(snapshot.LockingProcesses[i].Name);
+                    string procName = snapshot.LockingProcesses[i].Name;
+                    if (!string.IsNullOrEmpty(procName) && seenNames.Add(procName))
+                    {
+                        uniqueNames.Add(procName);
+                    }
                 }
-                sb.Append("（同步前请先关闭）");
+
+                sb.Append(" | ⚠ 发现占用进程：");
+                sb.Append(string.Join("、", uniqueNames.ToArray()));
+                sb.Append(windowedGroups.Count == 0
+                    ? "（写入插件时将自动关闭）"
+                    : "（写入插件时将询问关闭）");
             }
             _lblBottomStatus.Text = sb.ToString();
         }
